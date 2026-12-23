@@ -18,7 +18,7 @@ import re
 from collections import deque
 
 from PySide6.QtCore import (Qt, QTimer, QPointF, QRectF, QSize, QFileInfo,
-                            QElapsedTimer, QObject, QPoint, Signal, QAbstractNativeEventFilter, QUrl)
+                            QElapsedTimer, QObject, QPoint, Signal, QAbstractNativeEventFilter, QUrl, QProcess)
 from PySide6.QtGui import (QPainter, QPixmap, QIcon, QImage, QColor, QRadialGradient,
                            QFont, QFontMetrics, QPen, QBrush, QPolygonF, QLinearGradient, QPainterPath,
                            QDesktopServices)
@@ -46,13 +46,15 @@ def config_path():
 
 
 DEFAULTS = {
-    'cfg_version': 5,
+    'cfg_version': 6,
     # 图标
     'max_icons': 200,
     'grid_cols': 16,
     'grid_icon_size': 52,
     'tree_icon_size': 38,
     'show_labels': True,
+    'icon_scale': 1.0,
+    'gift_size': 1.0,
     # 位置
     'offset_x': 0,
     'offset_y': 0,
@@ -73,11 +75,11 @@ DEFAULTS = {
     'mouse_follow_y': 8,
     'mouse_follow_speed': 5.0,
     # 动画与氛围
-    'morph_duration': 1.4,
+    'morph_duration': 3.2,
     'stagger': 0.35,
     'dim': 0.45,
-    'glow': 0.4,
-    'snow_count': 60,
+    'glow': 0.55,
+    'snow_count': 80,
     # 自定义文案（粒子）
     'text': 'Merry Christmas',
     'text_size': 72,
@@ -103,46 +105,18 @@ DEFAULTS = {
 PARAM_GROUPS = [
     ('图标', [
         ('max_icons', '最大图标数量', 10, 400, 1, '{}'),
-        ('tree_icon_size', '树上图标大小', 10, 72, 1, '{} px'),
-        ('show_labels', '桌面显示应用名称', 'bool', None, None, None),
+        ('icon_scale', '图标大小', 0.5, 1.8, 0.05, '{:.2f}×'),
+    ]),
+    ('礼盒动画', [
+        ('gift_size', '礼盒大小', 0.5, 1.8, 0.02, '{:.2f}×'),
+        ('morph_duration', '动画时长', 1.5, 8.0, 0.1, '{:.1f} s'),
+        ('glow', '发光强度', 0.0, 1.0, 0.02, '{:.2f}'),
     ]),
     ('位置', [
         ('offset_x', '水平位置', -50, 50, 1, '{}%'),
         ('offset_y', '垂直位置', -50, 50, 1, '{}%'),
     ]),
-    ('自定义文案（粒子）', [
-        ('text', '文案内容', 'str', None, None, None),
-        ('text_size', '字号', 18, 320, 1, '{} px'),
-        ('text_x', '水平位置', 0, 100, 1, '{}%'),
-        ('text_y', '垂直位置', 10, 96, 1, '{}%'),
-        ('text_alpha', '亮度', 0.0, 1.0, 0.02, '{:.2f}'),
-        ('text_pt_size', '粒子大小', 0.5, 2.5, 0.05, '{:.2f}×'),
-        ('text_density', '粒子密度', 0.5, 2.0, 0.05, '{:.2f}×'),
-        ('text_soft', '边缘柔化', 0.0, 1.0, 0.02, '{:.2f}'),
-        ('text_twinkle', '闪烁强度', 0.0, 1.0, 0.02, '{:.2f}'),
-    ]),
-    ('树形与旋转', [
-        ('tree_height', '树高度', 240, 860, 4, '{} px'),
-        ('tree_radius', '树底半径', 80, 460, 4, '{} px'),
-        ('tree_layers', '层数', 4, 24, 1, '{}'),
-        ('layer_twist', '层间错位', 0.0, 1.2, 0.02, '{:.2f}'),
-        ('rot_speed', '旋转速度', 0, 180, 1, '{} °/s'),
-        ('perspective', '透视焦距', 400, 2400, 20, '{}'),
-        ('mouse_follow', '水平跟随角度（0=关闭）', 0, 60, 1, '{}°'),
-        ('mouse_follow_y', '垂直跟随角度（0=关闭）', 0, 40, 1, '{}°'),
-        ('mouse_follow_speed', '跟随灵敏度', 1.0, 20.0, 0.5, '{:.1f}'),
-    ]),
-    ('粒子树桩', [
-        ('stump_height', '树桩高度（0=隐藏）', 0.0, 0.32, 0.01, '{:.2f}'),
-        ('stump_width', '树桩粗细', 0.4, 2.0, 0.02, '{:.2f}×'),
-        ('stump_flare', '根部外扩', 0.0, 2.0, 0.05, '{:.2f}'),
-        ('stump_density', '粒子密度', 0.3, 2.5, 0.05, '{:.2f}×'),
-        ('stump_pt_size', '粒子大小', 0.5, 2.5, 0.05, '{:.2f}×'),
-        ('stump_alpha', '粒子亮度', 0.2, 1.0, 0.02, '{:.2f}'),
-    ]),
     ('动画与氛围', [
-        ('morph_duration', '变形时长', 0.3, 4.0, 0.1, '{:.1f} s'),
-        ('stagger', '错峰延迟', 0.0, 0.8, 0.02, '{:.2f}'),
         ('dim', '背景压暗', 0.0, 0.9, 0.02, '{:.2f}'),
         ('snow_count', '雪花数量', 0, 200, 5, '{}'),
     ]),
@@ -865,7 +839,7 @@ class Overlay(QWidget):
         t = ctrl.time
         dt = ctrl.dt
 
-        snow_n = int(cfg.get('snow_count', 60))
+        snow_n = int(cfg.get('snow_count', 80))
         if self._pw != W or self._ph != H or self._snow_n != snow_n:
             self._pw, self._ph = W, H
             self._build_snow(W, H)
@@ -874,336 +848,264 @@ class Overlay(QWidget):
         p.setRenderHint(QPainter.Antialiasing, True)
         p.setRenderHint(QPainter.SmoothPixmapTransform, True)
 
-        # 0. 背景：壁纸遮罩（盖住真实图标）或透明压暗
+        def sm(x):
+            x = clamp(x, 0.0, 1.0)
+            return x * x * (3.0 - 2.0 * x)
+
+        # 0. 背景：桌面壁纸遮罩 + 渐变压暗
         if self.curtain is not None:
             p.setOpacity(a)
             p.drawPixmap(0, 0, self.curtain)
             p.setOpacity(1.0)
         else:
             p.fillRect(0, 0, W, H, QColor(6, 10, 20))
-        # 背景压暗：随变形进度渐变压暗（刚出现时保持壁纸原样，成树时最暗）
-        dim = float(cfg['dim']) * (prog ** 1.15)
+        dim = float(cfg.get('dim', 0.45)) * min(1.0, 0.22 + prog * 1.15)
         if dim > 0.002:
-            p.fillRect(0, 0, W, H, QColor(3, 6, 14, int(255 * dim * a)))
-
-        # 几何（图标与粒子共用）
-        Ht = float(cfg['tree_height'])
-        R = float(cfg['tree_radius'])
-        sh = clamp(float(cfg.get('stump_height', 0.16)), 0.0, 0.4)
-        stump_d = clamp(float(cfg.get('stump_density', 1.0)), 0.2, 3.0)
-        if round(stump_d, 2) != self._stump_d:
-            self._build_stump(stump_d)
-        fitT = min(1.0, (H * 0.86) / max(1.0, Ht * (1.0 + 0.85 * sh)),
-                   (W * 0.94) / max(1.0, R * 2 * 1.18))
-        Ht *= fitT
-        R *= fitT
-        f = max(50.0, float(cfg['perspective']))
-        cx = W * (0.5 + float(cfg['offset_x']) / 100.0)
-        cy = H * (0.53 + float(cfg['offset_y']) / 100.0) - Ht * sh * 0.42
-        rot = ctrl.rot + ctrl.follow_x
-        pitch = ctrl.follow_y
-        cp, spn = math.cos(pitch), math.sin(pitch)
-
-        def proj(lx_, yloc_, lz_):
-            """3D 局部坐标 (x, y, z) -> 屏幕坐标 (x, y, 缩放, 旋转后深度)"""
-            y2_ = yloc_ * cp - lz_ * spn
-            z2_ = yloc_ * spn + lz_ * cp
-            sc_ = f / (f + z2_)
-            return cx + lx_ * sc_, cy + y2_ * sc_, sc_, z2_
+            grad = QLinearGradient(0, 0, 0, H)
+            grad.setColorAt(0.0, QColor(7, 5, 14, int(255 * dim * a * 0.94)))
+            grad.setColorAt(0.55, QColor(13, 8, 20, int(255 * dim * a)))
+            grad.setColorAt(1.0, QColor(5, 4, 10, int(255 * min(1.0, dim * 1.1) * a)))
+            p.fillRect(0, 0, W, H, grad)
 
         # 1. 背景飘雪
         p.setPen(Qt.NoPen)
-        self._draw_snow(p, self.snow_back, t, a, dt, '#cfe0ff')
+        self._draw_snow(p, self.snow_back, t, a, dt, '#dbe8ff')
 
-        # 2. 树身光晕
-        glow_k = float(cfg['glow'])
-        if prog > 0.01 and glow_k > 0:
-            rad = max(W, H) * 0.46
-            g = QRadialGradient(cx, cy, rad)
-            g.setColorAt(0.0, QColor(90, 225, 165, int(70 * glow_k * prog * a)))
-            g.setColorAt(0.42, QColor(40, 130, 115, int(26 * glow_k * prog * a)))
-            g.setColorAt(1.0, QColor(0, 0, 0, 0))
-            p.fillRect(0, 0, W, H, QBrush(g))
+        # 几何参数
+        gx = W * (0.5 + float(cfg.get('offset_x', 0)) / 100.0)
+        gy = H * (0.5 + float(cfg.get('offset_y', 0)) / 100.0)
+        gscale = clamp(float(cfg.get('gift_size', 1.0)), 0.35, 2.0)
+        bw = min(W, H) * 0.235 * gscale
+        bh = bw * 0.68
+        lh = bw * 0.23
+        box_top = gy - bh * 0.12
+        box_x0 = gx - bw / 2.0
+        orb_x, orb_y = gx, box_top - lh - bw * 0.62
+        r_orb = max(16.0, bw * 0.17)
+        glow_k = clamp(float(cfg.get('glow', 0.55)), 0.0, 1.2)
 
-        # 3. 图标（真实桌面图标优先）
-        use_desktop = len(self.grid_items) > 0
-        maxn = max(1, int(cfg['max_icons']))
-        if use_desktop:
-            N = min(len(self.grid_items), maxn)
-        else:
-            items = ctrl.active_items
-            N = len(items)
-        if N == 0:
-            p.end()
-            return
+        # 时间轴进度
+        appear = sm((prog - 0.40) / 0.14)                       # 礼盒浮现
+        open_k = sm((prog - 0.52) / 0.10) * (1.0 - sm((prog - 0.82) / 0.10))  # 开盖 -> 闭盖
+        burst = sm((prog - 0.86) / 0.14)                         # 收尾星光爆发
 
-        cols = max(1, int(cfg['grid_cols']))
-        rows = max(1, int(math.ceil(N / cols)))
-        G = float(cfg['grid_icon_size'])
-        stepx = G * 1.42
-        stepy = G * 1.66
-        fit = min(1.0, (W * 0.94) / (cols * stepx), (H * 0.90) / (rows * stepy))
-        G *= fit
-        stepx *= fit
-        stepy *= fit
-        gx0 = W / 2.0 - cols * stepx / 2.0 + stepx / 2.0
-        gy0 = H / 2.0 - rows * stepy / 2.0 + stepy / 2.0 - G * 0.15
+        # 2. 聚拢光球（礼盒出现前）
+        if 0.02 < prog and appear < 0.98:
+            orb_a = sm(prog / 0.22) * (1.0 - sm((prog - 0.48) / 0.12)) * min(1.2, 0.35 + glow_k)
+            if orb_a > 0.01:
+                gp = glow_pixmap('#ffd6e6')
+                rad = bw * (0.42 + 0.24 * sm(prog / 0.52))
+                p.setOpacity(0.55 * orb_a * a)
+                p.drawPixmap(QRectF(orb_x - rad, orb_y - rad, rad * 2, rad * 2), gp, QRectF(gp.rect()))
+                p.setOpacity(1.0)
 
-        L = max(1, int(cfg['tree_layers']))
-        counts = layer_counts(N, L)
-        stagger = clamp(float(cfg['stagger']), 0.0, 0.85)
-        div = max(0.05, 1.0 - stagger)
-        tsize = float(cfg['tree_icon_size'])
-        twist = float(cfg['layer_twist'])
-
-        draws = []
-        idx = 0
-        for k in range(len(counts)):
-            cnt = counts[k]
-            u = (k + 0.5) / len(counts)
-            yk = (u - 0.5) * Ht
-            rk = R * u
-            for j in range(cnt):
-                if idx >= N:
-                    break
-                gl = None
-                if use_desktop:
-                    name, pm, gx, gy, gsize = self.grid_items[idx]
-                else:
-                    name, pm, gl = items[idx]
-                    gsize = G
-                    gx = gx0 + (idx % cols) * stepx
-                    gy = gy0 + (idx // cols) * stepy
-                delay = stagger * (idx / (N - 1)) if N > 1 else 0.0
-                e = (prog - delay) / div
-                e = 0.0 if e < 0 else (1.0 if e > 1 else e)
-                e = ease_in_out_cubic(e)
-
-                sw = 1.0 if (idx & 1) == 0 else -1.0
-                # 飞行途中带一点绕轴旋入，而不是笔直贴过去
-                ang = k * twist + j * (TAU / cnt) + rot + (1.0 - e) * 0.85 * sw
-                lx = math.cos(ang) * rk
-                lz = math.sin(ang) * rk
-                tx, ty, sc, z_rot = proj(lx, yk, lz)
-
-                # 二次贝塞尔弧线：控制点偏离直线，形成柔和的抛物线轨迹
-                ddx = tx - gx
-                ddy = ty - gy
-                dist = math.hypot(ddx, ddy) or 1.0
-                arc = 0.18 * dist * sw
-                mx = (gx + tx) * 0.5 + (-ddy / dist) * arc
-                my = (gy + ty) * 0.5 + (ddx / dist) * arc
-                ie = 1.0 - e
-                x = ie * ie * gx + 2.0 * ie * e * mx + e * e * tx
-                y = ie * ie * gy + 2.0 * ie * e * my + e * e * ty
-
-                # 飞行中略微放大再回落（过冲感），落地时稍微歪一下再摆正
-                # 透视对尺寸只保留 38%，避免树背面图标缩得过小（27px vs 54px）
-                sc_size = 1.0 + (sc - 1.0) * 0.38
-                size = (gsize + (tsize * sc_size - gsize) * e) * (1.0 + 0.10 * math.sin(math.pi * e))
-                tilt = math.sin(math.pi * e) * 14.0 * sw   # 静止时必须是正的，飞行中才轻微倾斜
-                # 前后景透明度：越靠后（z 越大）越透明，越靠前越清晰
-                depth = clamp((z_rot + R) / (2 * R), 0.0, 1.0) if R > 0 else 0.5
-                op = 1.0 - 0.72 * depth * e
-
-                draws.append((z_rot * e, x, y, size, op, pm, gl, e, name, tilt))
-                idx += 1
-
-        # 深度排序：z 大的（在树背面）先画，z 小的（靠近观察者）后画，保证前面图标压住后面图标
-        draws.sort(key=lambda d: d[0], reverse=True)
-
-        for z, x, y, size, op, pm, gl, e, name, tilt in draws:
-            if gl is not None and e > 0.02 and glow_k > 0:
-                gs = size * (1.9 + 0.8 * e)
-                p.setOpacity(a * e * glow_k * 0.8 * op)
-                p.drawPixmap(QRectF(x - gs / 2, y - gs / 2, gs, gs), gl, QRectF(gl.rect()))
+        # 3. 礼盒（粉色礼盒 + 奶油色丝带 + 蝴蝶结 + 开盖光柱）
+        if appear > 0.001:
+            sc = 0.55 + 0.45 * appear
+            bounce = 0.0
+            if burst > 0.001:
+                bp = clamp((prog - 0.86) / 0.14, 0.0, 1.0)
+                bounce = math.sin(bp * math.pi) * 0.045
             p.save()
-            p.setOpacity(a * op * (1.0 - 0.06 * e))
-            p.translate(x, y)
-            if abs(tilt) > 0.01:
-                p.rotate(tilt)
-            p.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
+            p.translate(gx, box_top + bh * 0.62)
+            p.scale(sc * (1.0 + bounce), sc * (1.0 - bounce * 0.6))
+            p.translate(-gx, -(box_top + bh * 0.62))
+
+            # 礼盒底部柔光
+            if glow_k > 0:
+                gr = bw * 1.55
+                gp0 = glow_pixmap('#ff8fc0')
+                p.setPen(Qt.NoPen)
+                p.setOpacity(0.30 * appear * (0.6 + 0.4 * open_k) * min(1.0, glow_k) * a)
+                p.drawPixmap(QRectF(gx - gr, box_top + bh * 0.2 - gr * 0.72, gr * 2, gr * 2),
+                             gp0, QRectF(gp0.rect()))
+                p.setOpacity(1.0)
+
+            # 开盖光柱 + 盒口暖光
+            if open_k > 0.01:
+                beam = QPainterPath()
+                bx0a, bx1a = box_x0 + bw * 0.07, box_x0 + bw * 0.93
+                top_w = bw * (0.24 + 0.12 * open_k)
+                top_y = box_top - lh * 0.4 - bw * 0.85 * open_k
+                beam.moveTo(bx0a, box_top)
+                beam.lineTo(bx1a, box_top)
+                beam.lineTo(gx + top_w, top_y)
+                beam.lineTo(gx - top_w, top_y)
+                beam.closeSubpath()
+                bg_ = QLinearGradient(0, box_top, 0, top_y)
+                bg_.setColorAt(0.0, QColor(255, 232, 196, int(155 * open_k * a)))
+                bg_.setColorAt(0.55, QColor(255, 214, 236, int(70 * open_k * a)))
+                bg_.setColorAt(1.0, QColor(255, 236, 210, 0))
+                p.setPen(Qt.NoPen)
+                p.setBrush(QBrush(bg_))
+                p.drawPath(beam)
+                gp1 = glow_pixmap('#ffe4b8')
+                gs1 = bw * (0.95 + 0.35 * open_k)
+                p.setOpacity(0.72 * open_k * a)
+                p.drawPixmap(QRectF(gx - gs1 / 2.0, box_top - gs1 * 0.38, gs1, gs1 * 0.76),
+                             gp1, QRectF(gp1.rect()))
+                p.setOpacity(1.0)
+
+            # 盒身
+            body = QRectF(box_x0, box_top, bw, bh)
+            p.setPen(Qt.NoPen)
+            gb = QLinearGradient(box_x0, 0, box_x0 + bw, 0)
+            gb.setColorAt(0.0, QColor('#c9467c'))
+            gb.setColorAt(0.18, QColor('#f47fb4'))
+            gb.setColorAt(0.52, QColor('#ff9ec7'))
+            gb.setColorAt(0.82, QColor('#ec6fa6'))
+            gb.setColorAt(1.0, QColor('#b93c70'))
+            p.setBrush(QBrush(gb))
+            p.drawRoundedRect(body, bw * 0.035, bw * 0.035)
+            gv = QLinearGradient(0, box_top, 0, box_top + bh)
+            gv.setColorAt(0.0, QColor(0, 0, 0, 46))
+            gv.setColorAt(0.14, QColor(0, 0, 0, 0))
+            gv.setColorAt(0.85, QColor(0, 0, 0, 0))
+            gv.setColorAt(1.0, QColor(20, 0, 12, 70))
+            p.setBrush(QBrush(gv))
+            p.drawRoundedRect(body, bw * 0.035, bw * 0.035)
+
+            # 竖丝带
+            rw = bw * 0.15
+            gr = QLinearGradient(gx - rw / 2.0, 0, gx + rw / 2.0, 0)
+            gr.setColorAt(0.0, QColor('#e8c68f'))
+            gr.setColorAt(0.42, QColor('#fff3d8'))
+            gr.setColorAt(1.0, QColor('#d9b378'))
+            p.setBrush(QBrush(gr))
+            p.drawRect(QRectF(gx - rw / 2.0, box_top, rw, bh))
+
+            # 盒盖（打开时绕左侧铰链上翻）
+            p.save()
+            hinge = QPointF(box_x0 - bw * 0.02, box_top)
+            p.translate(hinge)
+            p.rotate(-22.0 * open_k)
+            p.translate(-hinge.x() + open_k * bw * 0.05, -hinge.y() - open_k * lh * 0.9)
+            lid_rect = QRectF(box_x0 - bw * 0.035, box_top - lh, bw * 1.07, lh)
+            gl = QLinearGradient(0, lid_rect.top(), 0, lid_rect.bottom())
+            gl.setColorAt(0.0, QColor('#ffb2d3'))
+            gl.setColorAt(0.55, QColor('#ff8dbf'))
+            gl.setColorAt(1.0, QColor('#d9548f'))
+            p.setPen(Qt.NoPen)
+            p.setBrush(QBrush(gl))
+            p.drawRoundedRect(lid_rect, lh * 0.42, lh * 0.42)
+            p.setBrush(QBrush(gr))
+            p.drawRect(QRectF(gx - rw / 2.0, lid_rect.top(), rw, lh))
+
+            # 蝴蝶结
+            bow_y = lid_rect.top() - lh * 0.02
+            p.setPen(Qt.NoPen)
+            for sgn in (-1, 1):
+                lx = gx + sgn * rw * 0.16
+                loop = QPainterPath()
+                loop.moveTo(lx, bow_y)
+                loop.cubicTo(lx + sgn * rw * 1.35, bow_y - lh * 1.05,
+                             lx + sgn * rw * 1.55, bow_y + lh * 0.32,
+                             lx, bow_y)
+                bg2 = QLinearGradient(0, bow_y - lh, 0, bow_y + lh * 0.3)
+                bg2.setColorAt(0.0, QColor('#fff6e2'))
+                bg2.setColorAt(1.0, QColor('#e9c48c'))
+                p.setBrush(QBrush(bg2))
+                p.drawPath(loop)
+                loop2 = QPainterPath()
+                loop2.moveTo(lx, bow_y)
+                loop2.cubicTo(lx + sgn * rw * 0.8, bow_y - lh * 0.72,
+                              lx + sgn * rw * 0.92, bow_y + lh * 0.08,
+                              lx, bow_y)
+                p.setBrush(QColor(190, 120, 70, 46))
+                p.drawPath(loop2)
+            p.setBrush(QColor('#ffe9c4'))
+            p.drawEllipse(QPointF(gx, bow_y), rw * 0.30, lh * 0.24)
             p.restore()
-        p.setOpacity(1.0)
+            p.restore()
 
-        # 3.5 粒子树桩（纯白色粒子构成，无矢量形状；画在图标之上）
-        if prog > 0.01 and sh > 0.005 and self.stump:
-            pa0 = a * min(1.0, prog * 1.6)
-            p.setPen(Qt.NoPen)
-            y_top = Ht / 2.0 - Ht * 0.01
-            y_bot = Ht / 2.0 + Ht * sh
-
-            # 根部地面暖光（柔光打底，让树桩“落地”）
-            base_y = proj(0.0, y_bot, R * 0.12)[1]
-            gp = glow_pixmap('#cfe4ff')
-            gw = R * 1.05
-            gh = max(64.0, R * 0.40)
-            p.setOpacity(0.14 * pa0)
-            p.drawPixmap(QRectF(cx - gw / 2.0, base_y - gh / 2.0, gw, gh), gp, QRectF(gp.rect()))
+        # 4. 图标：从桌面聚拢到光球 -> 旋入礼盒
+        items = self.grid_items[:max(1, int(cfg.get('max_icons', 200)))]
+        n = len(items)
+        if n > 0 and prog < 0.995:
+            iscale = clamp(float(cfg.get('icon_scale', 1.0)), 0.3, 2.5)
+            for idx, (name, pm, sx, sy, gsize) in enumerate(items):
+                grav = idx * 2.399963229728653
+                frac = idx / max(1, n - 1)
+                delay = 0.085 * frac
+                # 阶段 A：聚拢到礼盒上方的光球（带螺旋）
+                ta = sm((prog - delay) / max(0.05, 0.50 - delay))
+                ang = grav + prog * 3.4 + idx * 0.05
+                ox = orb_x + math.cos(ang) * r_orb * (0.55 + 0.45 * sm((prog - 0.18) / 0.32))
+                oy = orb_y + math.sin(ang) * r_orb * 0.62
+                ddx, ddy = ox - sx, oy - sy
+                dist = math.hypot(ddx, ddy) or 1.0
+                sw = 1.0 if idx % 2 == 0 else -1.0
+                arc = 0.16 * dist * sw
+                mx = (sx + ox) * 0.5 + (-ddy / dist) * arc
+                my = (sy + oy) * 0.5 + (ddx / dist) * arc
+                ie = 1.0 - ta
+                x = ie * ie * sx + 2 * ie * ta * mx + ta * ta * ox
+                y = ie * ie * sy + 2 * ie * ta * my + ta * ta * oy
+                size = gsize * iscale * (1.0 - 0.18 * ta)
+                alpha = 1.0
+                rot_ic = (1.0 - ta) * 18.0 * sw
+                # 阶段 B：从光球落入礼盒口
+                if prog > 0.52:
+                    tb = sm((prog - 0.52 - 0.03 * frac) / 0.235)
+                    if tb >= 0.999:
+                        continue
+                    ang2 = grav + 0.52 * 3.4 + idx * 0.05
+                    s2x = orb_x + math.cos(ang2) * r_orb
+                    s2y = orb_y + math.sin(ang2) * r_orb * 0.62
+                    tx2 = gx + math.sin(idx * 1.7) * bw * 0.05
+                    ty2 = box_top - bh * 0.06
+                    sp = 1.9 * sw
+                    cxm = (s2x + tx2) * 0.5 + math.cos(ang2 + sp) * bw * 0.32
+                    cym = (s2y + ty2) * 0.5 - bw * 0.18
+                    ie2 = 1.0 - tb
+                    x = ie2 * ie2 * s2x + 2 * ie2 * tb * cxm + tb * tb * tx2
+                    y = ie2 * ie2 * s2y + 2 * ie2 * tb * cym + tb * tb * ty2
+                    size = size * (1.0 - 0.88 * sm(tb))
+                    alpha = 1.0 - 0.85 * sm((tb - 0.55) / 0.45)
+                    rot_ic = 18.0 * sw + tb * 260.0 * sw * 0.35
+                if alpha <= 0.02 or size <= 0.6:
+                    continue
+                p.save()
+                p.setOpacity(clamp(alpha, 0.0, 1.0) * a)
+                p.translate(x, y)
+                if abs(rot_ic) > 0.01:
+                    p.rotate(rot_ic)
+                p.drawPixmap(QRectF(-size / 2, -size / 2, size, size), pm, QRectF(pm.rect()))
+                p.restore()
             p.setOpacity(1.0)
 
-            # 树干粒子：按角度做柱面明暗（左前受光更亮、背面更暗）
-            sw_ = clamp(float(cfg.get('stump_width', 1.0)), 0.3, 2.5)
-            fl_ = clamp(float(cfg.get('stump_flare', 0.55)), 0.0, 2.5)
-            ps_ = clamp(float(cfg.get('stump_pt_size', 1.0)), 0.3, 3.0)
-            al_ = clamp(float(cfg.get('stump_alpha', 1.0)), 0.05, 1.2)
-            for (tt, ang0, kr, sizeF, color, base, ph, sp, tw) in self.stump:
-                ang = ang0 + rot
-                flare = 1.0 + fl_ * max(0.0, (tt - 0.78) / 0.22) ** 2
-                rr = R * (0.098 + 0.045 * tt) * sw_ * flare * kr
-                lx = math.cos(ang) * rr
-                lz = math.sin(ang) * rr
-                xp, yp, sc, _z = proj(lx, y_top + tt * (y_bot - y_top), lz)
-                x = xp + math.sin(t * 0.9 + tt * 7.0 + ang0 * 2.0) * 1.2
-                y = yp
-                light = 0.50 + 0.50 * (0.5 + 0.5 * math.cos(ang - 0.65))
-                depth = clamp((_z + R * 0.16) / (R * 0.32), 0.0, 1.0)
-                twk = 0.78 + 0.22 * math.sin(t * sp + ph)
-                alpha = base * twk * light * (1.0 - 0.35 * depth) * al_
-                if alpha <= 0.03:
+        # 5. 收尾星光爆发
+        if burst > 0.001:
+            acc_a = clamp(1.0 - sm((prog - 0.94) / 0.06) * 0.4, 0.0, 1.0) * a
+            colors = ['#ffd166', '#ff9ec4', '#fff3c4', '#a9e7ff']
+            fade = clamp(1.0 - 0.72 * burst, 0.0, 1.0)
+            for i in range(54):
+                ang = i * 2.399963229728653
+                spd = 0.7 + ((i * 37) % 100) / 100.0 * 0.9
+                r0 = bw * 0.18
+                r1 = bw * (0.35 + 1.35 * spd * burst)
+                px = gx + math.cos(ang) * r1
+                py = box_top + bh * 0.2 + math.sin(ang) * r1 * 0.62 - bw * 0.35 * burst * spd
+                sz = (4.0 + (i % 5) * 1.7) * gscale * (1.0 - 0.55 * burst)
+                if sz <= 0.6:
                     continue
-                sz = sizeF * ps_ * (Ht / 720.0) * (0.85 + 0.15 * sc)
-                p.setOpacity(min(1.0, alpha * pa0))
-                p.fillRect(QRectF(x - sz / 2.0, y - sz / 2.0, sz, sz), QColor(color))
+                p.setOpacity(clamp(fade, 0.0, 1.0) * 0.95 * acc_a)
+                p.fillRect(QRectF(px - sz / 2, py - sz / 2, sz, sz), QColor(colors[i % len(colors)]))
+                if i % 3 == 0:
+                    gp = glow_pixmap(colors[i % len(colors)])
+                    gsz = sz * 7.0
+                    p.setOpacity(clamp(1.0 - 0.8 * burst, 0.0, 1.0) * 0.55 * acc_a)
+                    p.drawPixmap(QRectF(px - gsz / 2, py - gsz / 2, gsz, gsz), gp, QRectF(gp.rect()))
+            fsz = bw * (0.5 + 1.3 * burst)
+            gp = glow_pixmap('#ffe9c8')
+            p.setOpacity(clamp((1.0 - burst) * 0.9 + 0.1, 0.0, 0.85) * acc_a)
+            p.drawPixmap(QRectF(gx - fsz / 2, box_top - fsz / 2, fsz, fsz), gp, QRectF(gp.rect()))
             p.setOpacity(1.0)
 
-        # 4. 粒子层（叠加发光）
-        if prog > 0.01:
-            pa = a * min(1.0, prog * 1.6)
-            p.setCompositionMode(QPainter.CompositionMode_Plus)
-            p.setPen(Qt.NoPen)
-            mx, my = ctrl.mx, ctrl.my
-
-            # 3D 圆锥内部填充粒子（让树体有体积感，不再是空壳）
-            for (u, a0, kr, sizeF, color, base, ph, sp, tw) in self.fill:
-                ang = a0 + rot
-                r = R * u * kr
-                lx = math.cos(ang) * r
-                lz = math.sin(ang) * r
-                xp, yp, sc, _z = proj(lx, -Ht / 2 + u * Ht, lz)
-                depth = clamp((_z + R) / (2 * R), 0.0, 1.0)
-                twk = 0.65 + 0.35 * math.sin(t * sp + ph)
-                alpha = base * (1 - tw + tw * twk) * (1 - 0.55 * depth)
-                if alpha <= 0.02:
-                    continue
-                sz = sizeF * (Ht / 720.0) * sc
-                p.setOpacity(min(0.85, alpha * pa))
-                p.fillRect(QRectF(xp - sz / 2, yp - sz / 2, sz, sz), QColor(color))
-
-            for (u, a0, k, sizeF, color, base, ph, sp, tw, tip) in self.needles:
-                ang = a0 + rot
-                r = R * u * k
-                lx = math.cos(ang) * r
-                lz = math.sin(ang) * r
-                xp, yp, sc, _z = proj(lx, -Ht / 2 + u * Ht, lz)
-                x = xp + math.sin(t * 0.9 + u * Ht * 0.012 + a0 * 2) * 1.6
-                y = yp
-                depth = clamp((lz + R) / (2 * R), 0.0, 1.0)
-                twk = 0.6 + 0.4 * math.sin(t * sp + ph)
-                alpha = base * (1 - tw + tw * twk) * (1 - 0.62 * depth)
-                dx = x - mx
-                dy = y - my
-                d2 = dx * dx + dy * dy
-                if d2 < 15000:
-                    alpha = min(1.0, alpha + (1 - d2 / 15000.0) * 0.55)
-                if alpha <= 0.02:
-                    continue
-                sz = sizeF * (Ht / 720.0) * sc * (1.15 if tip else 1.0)
-                p.setOpacity(alpha * pa)
-                p.fillRect(QRectF(x - sz / 2, y - sz / 2, sz, sz), QColor(color))
-
-            for (u, a0, k, color, sizeF, ph, sp, coreF) in self.lights:
-                ang = a0 + rot
-                r = R * u * k
-                lx = math.cos(ang) * r
-                lz = math.sin(ang) * r
-                x, y, sc, _z = proj(lx, -Ht / 2 + u * Ht, lz)
-                depth = clamp((_z + R) / (2 * R), 0.0, 1.0)
-                twk = (0.5 + 0.5 * math.sin(t * sp + ph)) ** 1.4
-                alpha = (0.35 + 0.65 * twk) * (1 - 0.55 * depth)
-                gs = sizeF * (Ht / 720.0) * sc * (1.4 + 1.5 * twk) * 2.4
-                gp = glow_pixmap(color)
-                p.setOpacity(alpha * 0.9 * pa)
-                p.drawPixmap(QRectF(x - gs / 2, y - gs / 2, gs, gs), gp, QRectF(gp.rect()))
-                cs = coreF * (Ht / 720.0) * sc * (0.8 + 0.4 * twk)
-                p.setOpacity(min(1.0, alpha * 1.15) * pa)
-                p.setBrush(QColor(255, 255, 255))
-                p.drawEllipse(QPointF(x, y), cs, cs)
-
-            # 自定义文案粒子：从散开聚拢成字，像素点随呼吸轻微浮动闪烁
-            self._ensure_text(W, H)
-            if self.text_parts:
-                ta = float(cfg.get('text_alpha', 0.85))
-                kk = ease_in_out_cubic(clamp((prog - 0.22) / 0.55, 0.0, 1.0))
-                if ta > 0.01 and kk > 0.01:
-                    tx0 = W * float(cfg.get('text_x', 50)) / 100.0
-                    ty0 = H * float(cfg['text_y']) / 100.0
-                    spread = 1.0 - kk
-                    psize = clamp(float(cfg.get('text_pt_size', 1.0)), 0.3, 3.0)
-                    tw_amt = clamp(float(cfg.get('text_twinkle', 0.45)), 0.0, 1.0)
-                    for (dx, dy, ph, sp, szf, bx, ry, ci, aop) in self.text_parts:
-                        ox = math.sin(t * sp + ph) * 2.4
-                        oy = math.cos(t * sp * 0.8 + ph) * 1.8
-                        x = tx0 + dx + ox + (bx - 0.5) * 320.0 * spread
-                        y = ty0 + dy + oy + (ry - 0.5) * 190.0 * spread
-                        twk = 1.0 - tw_amt * (0.5 - 0.5 * math.sin(t * sp * 2.2 + ph * 1.7))
-                        ca = ta * kk * twk * aop
-                        if ca <= 0.03:
-                            continue
-                        p.setOpacity(min(1.0, ca))
-                        sz = szf * psize
-                        p.fillRect(QRectF(x - sz / 2, y - sz / 2, sz, sz), QColor(TEXT_COLORS[ci]))
-
-            sx_p, sy_p, _scs, _zs = proj(0.0, -Ht / 2 - Ht * 0.015, 0.0)
-            self._draw_star(p, sx_p, sy_p, Ht, t, pa, prog)
-
-            if self.sparks:
-                for sp_item in self.sparks:
-                    sp_item[4] += dt
-                self.sparks = [s for s in self.sparks if s[4] < s[5]]
-                for sx, sy, vx, vy, life, maxlife, sizeF, color in self.sparks:
-                    k2 = 1 - life / maxlife
-                    if vx == 0 and vy == 0:
-                        gs = sizeF * (Ht / 720.0) * (2.2 - k2 * 1.4) * 3.0
-                        gp = glow_pixmap('#ffd166')
-                        p.setOpacity(k2 * 0.8 * a)
-                        p.drawPixmap(QRectF(sx - gs / 2, sy - gs / 2, gs, gs), gp, QRectF(gp.rect()))
-                    else:
-                        sp_item[0] += vx * dt
-                        sp_item[1] += vy * dt
-                        sp_item[3] += 90 * dt
-                        sp_item[2] *= 0.985
-                        sp_item[3] *= 0.985
-                        sz = sizeF * (Ht / 720.0) * (0.5 + 0.5 * k2)
-                        p.setOpacity(clamp(k2 * 1.2, 0, 1) * a)
-                        p.fillRect(QRectF(sp_item[0] - sz / 2, sp_item[1] - sz / 2, sz, sz), QColor(color))
-
-            p.setCompositionMode(QPainter.CompositionMode_SourceOver)
-
-        # 5. 前景雪花
+        # 6. 前景雪花
         p.setPen(Qt.NoPen)
-        self._draw_snow(p, self.snow_front, t, a, dt, '#e8f1ff')
+        self._draw_snow(p, self.snow_front, t, a, dt, '#f2f7ff')
         p.setOpacity(1.0)
-
-        # 6. 桌面应用名（网格阶段）
-        if cfg.get('show_labels', True) and prog < 0.55:
-            gbase = self.grid_size if use_desktop else G
-            font = QFont()
-            font.setPixelSize(max(9, int(gbase * 0.21)))
-            p.setFont(font)
-            fm = QFontMetrics(font)
-            maxw = int(gbase * 2.1)
-            for z, x, y, size, op, pm, gl, e, name, tilt in draws:
-                if e >= 0.45:
-                    continue
-                la = (1.0 - e * 2.2) * a
-                if la <= 0.02:
-                    continue
-                txt = fm.elidedText(name, Qt.ElideRight, maxw)
-                p.setPen(QColor(255, 255, 255, int(235 * la)))
-                p.drawText(QRectF(x - maxw / 2, y + size / 2 + 2, maxw, gbase * 0.5),
-                           Qt.AlignHCenter | Qt.AlignTop, txt)
-
         p.end()
 
     def _draw_star(self, p, x, y, Ht, t, pa, prog):
@@ -1244,6 +1146,51 @@ class Overlay(QWidget):
 # ----------------------------------------------------------------------------
 # 控制器：动画状态机 + 鼠标摇晃检测 + 托盘
 # ----------------------------------------------------------------------------
+def find_browser():
+    """查找 Edge / Chrome 可执行文件，用来以应用窗口播放贺卡"""
+    import shutil
+    cands = []
+    for env in ('PROGRAMFILES(X86)', 'PROGRAMFILES', 'LOCALAPPDATA'):
+        base = os.environ.get(env)
+        if not base:
+            continue
+        cands.append(os.path.join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
+        cands.append(os.path.join(base, 'Google', 'Chrome', 'Application', 'chrome.exe'))
+    for name in ('msedge', 'chrome'):
+        hit = shutil.which(name)
+        if hit:
+            cands.append(hit)
+    for c in cands:
+        if c and os.path.isfile(c):
+            return c
+    return ''
+
+
+def card_html_path():
+    """返回可用的贺卡 HTML 路径（复制到 appdata 下，避免路径含中文/只读临时目录）"""
+    src = ''
+    for cand in (_resource_path('card.html'), os.path.join(os.path.dirname(os.path.abspath(__file__)), 'card.html')):
+        if os.path.isfile(cand):
+            src = cand
+            break
+    if not src:
+        return ''
+    try:
+        dst = os.path.join(appdata_dir(), 'card.html')
+        need = True
+        if os.path.isfile(dst):
+            try:
+                need = os.path.getsize(dst) != os.path.getsize(src)
+            except Exception:
+                need = True
+        if need:
+            import shutil
+            shutil.copyfile(src, dst)
+        return dst
+    except Exception:
+        return src
+
+
 class Controller(QObject):
     def __init__(self, app, lib, cfg, headless=False):
         super().__init__()
@@ -1301,6 +1248,8 @@ class Controller(QObject):
         self.mouse_timer.timeout.connect(self.poll_mouse)
         self.mouse_timer.start()
 
+        self.card_proc = None
+        self.card_ext_t = 0.0
         self.dialog = None
         self.tray = None
         if not headless:
@@ -1435,15 +1384,97 @@ class Controller(QObject):
             self.scene_alpha = 1.0
             self.progress = 0.0
             self.state_t = 0.0
-        elif self.state in ('morph_in', 'tree'):
-            self.state = 'morph_out'
-            self.state_t = 0.0
+        elif self.state in ('morph_in', 'card_wait'):
+            # 动画中再次触发：直接取消回到桌面
+            self.state = 'hidden'
+            self.progress = 0.0
+            self.overlay.hide()
+        elif self.state == 'card':
+            # 贺卡播放中再次触发：关闭贺卡回到桌面
+            self.close_card()
         else:
-            # 正在收回途中再次触发：重新展开
             self.overlay.show_overlay()
             self.state = 'morph_in'
             self.progress = 0.0
             self.state_t = 0.0
+
+    # ------------------------------------------------------------ 贺卡播放
+    def launch_card(self):
+        """动画结束后：隐藏桌面舞台，用应用窗口全屏播放圣诞贺卡"""
+        self.overlay.hide()
+        self.state = 'card'
+        path = card_html_path()
+        if not path:
+            self.state = 'hidden'
+            return
+        url = QUrl.fromLocalFile(path).toString()
+        browser = find_browser()
+        self.card_proc = None
+        if browser:
+            scr = QApplication.primaryScreen()
+            geo = scr.geometry() if scr is not None else None
+            w = geo.width() if geo is not None else 1920
+            h = geo.height() if geo is not None else 1080
+            profile = os.path.join(appdata_dir(), 'card_profile')
+            args = [
+                '--kiosk', url,
+                '--edge-kiosk-type=fullscreen',
+                '--window-size=%d,%d' % (w, h),
+                '--window-position=0,0',
+                '--user-data-dir=' + profile,
+                '--no-first-run',
+                '--no-default-browser-check',
+                '--disable-session-crashed-bubble',
+                '--noerrdialogs',
+                '--disable-sync',
+                '--no-service-autorun',
+                '--disable-background-networking',
+                '--autoplay-policy=no-user-gesture-required',
+                '--disable-features=msEdgeFirstRunExperience,msEdgeSyncPromo,msEdgeSidebarV2,msEdgeTabPreloads,ImplicitSignin',
+            ]
+            proc = QProcess(self)
+            proc.finished.connect(self._on_card_closed)
+            proc.errorOccurred.connect(self._on_card_closed)
+            proc.start(browser, args)
+            if proc.waitForStarted(2500):
+                self.card_proc = proc
+            else:
+                proc.deleteLater()
+        if self.card_proc is None:
+            # 没有可用浏览器时直接交给系统默认浏览器打开
+            try:
+                QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+            except Exception:
+                pass
+            self.card_ext_t = 1.2
+
+    def _start_card_from_wait(self):
+        if self.state == 'card_wait':
+            self.launch_card()
+
+    def _on_card_closed(self, *args):
+        self.card_proc = None
+        if self.state == 'card':
+            self.state = 'hidden'
+            self.overlay.hide()
+
+    def close_card(self):
+        proc = self.card_proc
+        self.card_proc = None
+        if proc is not None:
+            try:
+                proc.finished.disconnect(self._on_card_closed)
+            except Exception:
+                pass
+            try:
+                if proc.state() != QProcess.NotRunning:
+                    proc.kill()
+                    proc.waitForFinished(600)
+            except Exception:
+                pass
+        self.card_ext_t = 0.0
+        self.state = 'hidden'
+        self.overlay.hide()
 
     def tick(self):
         now = self.elapsed.elapsed() / 1000.0
@@ -1458,61 +1489,23 @@ class Controller(QObject):
             self.state_t += dt
             dur = max(0.2, float(cfg['morph_duration']))
             u = min(1.0, self.state_t / dur)
-            self.progress = ease_in_out_cubic(u)
+            self.progress = u
+            self.overlay.update()
             if u >= 1.0:
                 self.progress = 1.0
-                self.state = 'tree'
-        elif self.state == 'tree':
-            pass
-        elif self.state == 'morph_out':
-            self.state_t += dt
-            dur = max(0.2, float(cfg['morph_duration']) * 0.8)
-            u = min(1.0, self.state_t / dur)
-            self.progress = 1.0 - ease_in_out_cubic(u)
-            if u >= 1.0:
-                self.progress = 0.0
-                self.state = 'hidden'
-                self.overlay.hide()
-        elif self.state == 'fade_out':
-            self.scene_alpha = max(0.0, self.scene_alpha - dt / 0.28)
-            if self.scene_alpha <= 0.0:
-                self.state = 'hidden'
-                self.overlay.hide()
-
-        # 鼠标位置跟随视角：水平偏航 + 轻微俯仰，平滑缓动
-        follow_deg = float(cfg.get('mouse_follow', 26))
-        follow_y_deg = float(cfg.get('mouse_follow_y', 8))
-        follow_speed = clamp(float(cfg.get('mouse_follow_speed', 5.0)), 0.5, 30.0)
-        ov = self.overlay
-        if ((follow_deg > 0.01 or follow_y_deg > 0.01)
-                and self.state in ('morph_in', 'tree') and ov is not None and ov.width() > 10):
-            if self.mx < -9000:
-                tgx = tgy = 0.0
-            else:
-                nx = clamp((self.mx - ov.width() * 0.5) / (ov.width() * 0.5), -1.0, 1.0)
-                ny = clamp((self.my - ov.height() * 0.5) / (ov.height() * 0.5), -1.0, 1.0)
-                tgx = -nx * math.radians(follow_deg)
-                tgy = ny * math.radians(follow_y_deg)
-        else:
-            tgx = tgy = 0.0
-        kf = min(1.0, dt * follow_speed)
-        self.follow_x += (tgx - self.follow_x) * kf
-        self.follow_y += (tgy - self.follow_y) * kf
-
-        if self.state in ('morph_in', 'tree', 'morph_out'):
-            self.rot += math.radians(float(cfg['rot_speed'])) * dt * min(1.0, self.progress * 1.5)
-            # 拖动松手后的惯性：角速度指数衰减，转得更顺畅自然
-            if self.spin != 0.0 and not getattr(self.overlay, '_press', False):
-                self.rot += self.spin * dt
-                self.spin *= math.exp(-dt * 2.4)
-                if abs(self.spin) < 0.03:
-                    self.spin = 0.0
+                self.state = 'card_wait'
+                QTimer.singleShot(200, self._start_card_from_wait)
+        elif self.state == 'card_wait':
+            self.overlay.update()
+        elif self.state == 'card':
+            if self.card_ext_t > 0.0:
+                self.card_ext_t -= dt
+                if self.card_ext_t <= 0.0:
+                    self.state = 'hidden'
+                    self.overlay.hide()
 
         if self.cooldown > 0:
             self.cooldown -= dt
-
-        if self.state != 'hidden':
-            self.overlay.update()
 
     # ------------------------------------------------------------ 鼠标摇晃
     def poll_mouse(self):
